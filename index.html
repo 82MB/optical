@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>CD-ROM Optical Media Simulation</title>
+<meta name="claude:search" content="Interactive simulation of how a CD-ROM is read. A laser reads pits and lands on a spinning disc, a photodiode detects the reflected light and the page decodes the bits into text. Adjust speed, laser position and add scratches. Similar to a CD laser tutorial or optical storage animation.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--bg:#f8fafc;--fg:#0f172a;--card:#fff;--line:#cbd5e1;--muted:#475569;--acc:#2563eb;--bad:#dc2626;--good:#16a34a;color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0b1220;--fg:#e2e8f0;--card:#111b2e;--line:#334155;--muted:#94a3b8;--acc:#60a5fa;--bad:#f87171;--good:#4ade80;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#0b1220;--fg:#e2e8f0;--card:#111b2e;--line:#334155;--muted:#94a3b8;--acc:#60a5fa;--bad:#f87171;--good:#4ade80;color-scheme:dark}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:980px;margin:0 auto;padding:16px}
+h1{font-size:1.4rem;margin:.2em 0}
+p.sub{color:var(--muted);margin:0 0 12px}
+canvas{width:100%;height:auto;background:var(--card);border:1px solid var(--line);border-radius:12px;display:block}
+.ctrl{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;margin:12px 0}
+label{display:flex;align-items:center;gap:8px;font-size:.9rem;color:var(--muted)}
+button,select{font:inherit;font-size:.9rem;padding:6px 12px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--fg);cursor:pointer}
+button.p{background:var(--acc);color:#fff;border-color:var(--acc)}
+input[type=range]{accent-color:var(--acc)}
+.notes{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:4px 18px;font-size:.92rem}
+.notes li{margin:.4em 0}
+</style></head><body><main>
+<h1>How a CD-ROM is read</h1>
+<p class="sub">A laser follows a spiral track of pits and lands. Light reflected back is turned into 1s and 0s.</p>
+<canvas id="c" width="900" height="560" role="img" aria-label="Animated simulation of a laser reading pits and lands on a spinning CD-ROM"></canvas>
+<div class="ctrl">
+<button id="pp" class="p">Pause</button>
+<label>Speed <input id="sp" type="range" min="0.25" max="3" step="0.25" value="1"></label>
+<label>Laser position <input id="rr" type="range" min="25" max="58" value="40"></label>
+<label>Encoding <select id="md"><option value="textbook">Textbook (land = 1, pit = 0)</option><option value="real">Real CD (change = 1)</option></select></label>
+<button id="sc">Add scratch</button><button id="cl">Clean disc</button>
+</div>
+<div class="notes"><ul>
+<li>The data is stored as <b>pits</b> (tiny bumps, seen from the laser’s side) and <b>lands</b> (flat areas) in a spiral track that starts at the centre.</li>
+<li>A <b>780 nm</b> infrared laser shines through the plastic. A land reflects most of the light back; a pit scatters it, so the photodiode sees a dim signal.</li>
+<li>Pits are about a quarter of a wavelength high, so light bouncing off one travels half a wavelength further and partly cancels with light from the land beside it.</li>
+<li>The disc is read at a constant <b>1.2 m/s</b> along the track, so it spins faster near the centre and slower near the edge. Move the laser to see the rpm change.</li>
+<li>The simulation is simplified: real discs use extra error correction, which is why small scratches usually do not stop a disc working.</li>
+</ul></div>
+<script>
+const $=id=>document.getElementById(id),cv=$('c'),g=cv.getContext('2d'),SW=26,CX=645,DX=190,DY=215;
+const MSG="CD-ROM ",bits=[],lev=[];
+for(const ch of MSG)for(const b of ch.charCodeAt(0).toString(2).padStart(8,'0'))bits.push(+b);
+const L=bits.length;let q=1;for(const b of bits){q^=b;lev.push(q)}
+let mode='textbook',playing=true,speed=1,rMM=40,pos=0,ang=0,I=1,hist=[],rd=-1,out=[],txt='',err=0,dmg=new Set(),last=0,T={};
+const lv=i=>{i=((i%L)+L)%L;return mode=='real'?lev[i]:bits[i]};
+const dec=i=>mode=='real'?(lv(i)!==lv(i-1)?1:0):lv(i);
+function reset(){pos=0;rd=-1;out=[];txt='';err=0;dmg.clear();hist=[]}
+function read(i){let b;if(dmg.has(i)){b='?';err++}else b=dec(i);out.push(b);if(out.length>64)out.shift();
+ if(i%8==7&&out.length>=8){const s=out.slice(-8);txt+=s.includes('?')?'?':String.fromCharCode(parseInt(s.join(''),2));txt=txt.slice(-14)}}
+const tx=(s,x,y,f,c,a)=>{g.font=f;g.fillStyle=c;g.textAlign=a||'left';g.fillText(s,x,y)};
+const SANS='system-ui,sans-serif',MONO='ui-monospace,Menlo,Consolas,monospace';
+function panel(x,y,w,h){g.fillStyle=T.card;g.strokeStyle=T.line;g.lineWidth=1;g.beginPath();g.roundRect(x,y,w,h,8);g.fill();g.stroke()}
+function disc(rpm){
+ const gr=g.createConicGradient?g.createConicGradient(ang,DX,DY):null;
+ if(gr)[[0,'#e2e8f0'],[.15,'#a5b4fc'],[.3,'#f0abfc'],[.45,'#e2e8f0'],[.6,'#99f6e4'],[.8,'#fde68a'],[1,'#e2e8f0']].forEach(a=>gr.addColorStop(a[0],a[1]));
+ g.fillStyle=gr||'#cbd5e1';g.beginPath();g.arc(DX,DY,150,0,7);g.fill();
+ g.strokeStyle='rgba(0,0,0,.3)';g.lineWidth=1;g.beginPath();
+ for(let a=0;a<=28*Math.PI;a+=.1){const r=62+83*a/(28*Math.PI),x=DX+r*Math.cos(a+ang),y=DY+r*Math.sin(a+ang);a?g.lineTo(x,y):g.moveTo(x,y)}g.stroke();
+ g.strokeStyle='rgba(0,0,0,.25)';g.beginPath();g.arc(DX,DY,55,0,7);g.stroke();
+ g.fillStyle=T.card;g.beginPath();g.arc(DX,DY,15,0,7);g.fill();
+ g.strokeStyle=T.muted;g.lineWidth=2;g.beginPath();g.arc(DX,DY,150,0,7);g.stroke();
+ const ry=DY+rMM*2.5;
+ g.setLineDash([4,4]);g.lineWidth=1;g.beginPath();g.moveTo(DX,DY+15);g.lineTo(DX,DY+175);g.stroke();g.setLineDash([]);
+ g.fillStyle=T.acc;g.beginPath();g.roundRect(DX-11,ry-7,22,14,3);g.fill();
+ g.fillStyle='#ef4444';g.beginPath();g.arc(DX,ry,4,0,7);g.fill();
+ tx('Laser pickup',DX+16,ry+4,'11px '+SANS,T.fg);
+ g.setLineDash([3,4]);g.strokeStyle=T.acc;g.beginPath();g.moveTo(DX+6,ry);g.quadraticCurveTo(300,ry+30,410,190);g.stroke();g.setLineDash([]);
+ tx('zoom in',330,ry+38,'11px '+SANS,T.acc);
+ tx('Radius '+rMM+' mm  |  '+Math.round(rpm)+' rpm  |  1.2 m/s',DX,402,'bold 13px '+SANS,T.fg,'center');
+ tx('The track spirals outwards from the centre.',DX,424,'12px '+SANS,T.muted,'center');
+ tx('The disc slows down as the laser moves out,',DX,448,'12px '+SANS,T.muted,'center');
+ tx('so the data is always read at the same speed.',DX,466,'12px '+SANS,T.muted,'center');
+}
+function side(idx){
+ g.save();g.beginPath();g.rect(410,40,470,300);g.clip();
+ g.fillStyle='rgba(96,165,250,.16)';g.fillRect(410,86,470,130);
+ g.fillStyle=T.muted;g.globalAlpha=.35;g.fillRect(410,48,470,22);g.globalAlpha=1;
+ g.fillStyle='rgba(245,158,11,.3)';g.fillRect(410,70,470,16);
+ tx('Label',416,63,'11px '+SANS,T.fg);tx('Lacquer',416,82,'9px '+SANS,T.fg);tx('Polycarbonate plastic',416,208,'11px '+SANS,T.muted);
+ const a=idx-10,b=idx+10;
+ g.strokeStyle=T.muted;g.lineWidth=4;g.lineJoin='miter';g.beginPath();
+ for(let i=a;i<=b;i++){const x=CX+(i-pos)*SW,y=lv(i)?90:102;if(i==a)g.moveTo(x-SW/2,y);else g.lineTo(x-SW/2,y);g.lineTo(x+SW/2,y)}g.stroke();
+ for(let i=a;i<=b;i++){const x=CX+(i-pos)*SW;tx(lv(i)?'land':'pit',x,122,'10px '+SANS,lv(i)?T.muted:T.bad,'center');
+  if(dmg.has(i)){g.fillStyle='rgba(239,68,68,.45)';g.fillRect(x-SW/2,206,SW,10);g.strokeStyle='#ef4444';g.lineWidth=2;g.beginPath();g.moveTo(x-8,206);g.lineTo(x-2,216);g.lineTo(x+3,206);g.lineTo(x+8,216);g.stroke()}}
+ g.strokeStyle=T.acc;g.lineWidth=1.5;g.setLineDash([3,3]);g.strokeRect(CX-SW/2,80,SW,40);g.setLineDash([]);
+ g.fillStyle='rgba(239,68,68,.3)';g.beginPath();g.moveTo(CX-30,232);g.lineTo(CX+30,232);g.lineTo(CX+4,96);g.lineTo(CX-4,96);g.fill();
+ g.strokeStyle='#ef4444';g.lineWidth=3;g.beginPath();g.moveTo(CX-120,275);g.lineTo(CX,275);g.lineTo(CX,240);g.stroke();
+ g.strokeStyle=`rgba(34,197,94,${I})`;g.lineWidth=3;g.beginPath();g.moveTo(CX+12,98);g.lineTo(CX+12,318);g.stroke();
+ g.strokeStyle=T.muted;g.lineWidth=1.5;g.beginPath();g.ellipse(CX,236,38,7,0,0,7);g.stroke();
+ g.lineWidth=3;g.beginPath();g.moveTo(CX-14,289);g.lineTo(CX+14,261);g.stroke();
+ g.fillStyle='#ef4444';g.beginPath();g.arc(CX,96,5,0,7);g.fill();
+ g.fillStyle=T.card;g.strokeStyle=T.muted;g.lineWidth=1.5;g.beginPath();g.roundRect(CX-170,262,50,26,4);g.fill();g.stroke();
+ tx('Laser',CX-145,279,'11px '+SANS,T.fg,'center');tx('Lens',CX+46,239,'11px '+SANS,T.muted);tx('Beam splitter',CX+22,296,'11px '+SANS,T.muted);
+ g.fillStyle=`rgba(34,197,94,${.12+.88*I})`;g.strokeStyle=T.good;g.beginPath();g.roundRect(CX-32,318,64,24,4);g.fill();g.stroke();
+ tx('Photodiode',CX,334,'11px '+SANS,T.fg,'center');
+ g.restore();
+}
+function draw(rpm){
+ const cs=getComputedStyle(document.documentElement);for(const k of['fg','card','line','muted','acc','bad','good'])T[k]=cs.getPropertyValue('--'+k).trim();
+ g.fillStyle=T.card;g.fillRect(0,0,900,560);
+ tx('Top view: the spinning disc',14,26,'bold 14px '+SANS,T.fg);
+ tx('Cross-section: pits and lands, hugely magnified',410,26,'bold 14px '+SANS,T.fg);
+ disc(rpm);side(Math.round(pos));
+ panel(410,356,470,96);tx('Light reaching the photodiode',418,374,'bold 12px '+SANS,T.fg);
+ const gy=.55;g.setLineDash([4,4]);g.strokeStyle=T.muted;g.lineWidth=1;g.beginPath();g.moveTo(416,446-gy*60);g.lineTo(874,446-gy*60);g.stroke();g.setLineDash([]);
+ tx('threshold',872,446-gy*60-3,'10px '+SANS,T.muted,'right');
+ g.strokeStyle=T.good;g.lineWidth=2;g.beginPath();hist.forEach((v,k)=>{const x=416+k*(458/230),y=446-v*60;k?g.lineTo(x,y):g.moveTo(x,y)});g.stroke();
+ panel(410,462,470,92);
+ tx('Bits read',418,482,'bold 12px '+SANS,T.fg);tx('Errors: '+err,872,482,'bold 12px '+SANS,err?T.bad:T.muted,'right');
+ let x=418;g.font='bold 15px '+MONO;out.slice(-26).forEach((c,k)=>{g.fillStyle=c=='?'?T.bad:T.fg;g.textAlign='left';g.fillText(c,x,505);x+=17});
+ tx('Decoded text:  '+(txt||'...'),418,530,'bold 15px '+MONO,T.acc);
+ tx(mode=='real'?'Real CD: a change between pit and land = 1, no change = 0':'Textbook: land = 1, pit = 0',418,547,'11px '+SANS,T.muted);
+}
+function frame(t){
+ const dt=Math.min(.05,(t-last)/1000||0);last=t;
+ const rpm=1.2/(2*Math.PI*rMM/1000)*60;
+ if(playing){pos+=dt*speed*5;ang+=rpm/60*2*Math.PI*.02*speed*dt}
+ const idx=Math.round(pos);let n=0;while(rd<idx&&n++<20){rd++;read(rd)}
+ const tg=dmg.has(idx)?.25+Math.random()*.5:(lv(idx)?1:.12);
+ I+=(tg-I)*Math.min(1,dt*18);
+ if(playing){hist.push(I);if(hist.length>230)hist.shift()}
+ draw(rpm);requestAnimationFrame(frame);
+}
+$('pp').onclick=e=>{playing=!playing;e.target.textContent=playing?'Pause':'Play'};
+$('sp').oninput=e=>speed=+e.target.value;
+$('rr').oninput=e=>rMM=+e.target.value;
+$('md').onchange=e=>{mode=e.target.value;reset()};
+$('sc').onclick=()=>{const i=Math.round(pos);for(let k=9;k<=14;k++)dmg.add(i+k)};
+$('cl').onclick=()=>dmg.clear();
+requestAnimationFrame(frame);
+</script></main></body></html>
